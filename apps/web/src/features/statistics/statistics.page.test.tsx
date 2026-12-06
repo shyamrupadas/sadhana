@@ -48,7 +48,7 @@ function response(query: URLSearchParams): ApiSchemas['StatisticsData'] {
 
 test('statistics retries an HTTP error, formats sleep and switches calendar scales', async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
-  vi.setSystemTime(new Date('2026-10-28T12:00:00Z'))
+  vi.setSystemTime(new Date(2026, 0, 1, 12))
   login()
   let fail = true
   const calls: string[] = []
@@ -62,6 +62,7 @@ test('statistics retries an HTTP error, formats sleep and switches calendar scal
       : { status: 200, body: response(url.searchParams) }
   })
   renderWithTestProviders(<StatisticsPage />)
+  expect(screen.getByRole('radio', { name: 'Недели' })).toHaveAttribute('aria-checked', 'true')
   expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось загрузить')
   fail = false
   await userEvent.click(screen.getByRole('button', { name: 'Повторить' }))
@@ -76,15 +77,16 @@ test('statistics retries an HTTP error, formats sleep and switches calendar scal
   expect(
     within(screen.getByRole('row', { name: /Дневной сон/ })).getByText('—')
   ).toBeVisible()
-  await userEvent.click(screen.getByRole('button', { name: 'Недели' }))
   const weekStart = dayjs().subtract((dayjs().day() + 6) % 7, 'day')
   const weekHeader = await screen.findByRole('button', { name: weekStart.format('YYYY-MM-DD') })
-  expect(weekHeader).toHaveTextContent('26–1 окт*')
-  await userEvent.click(screen.getByRole('button', { name: 'Месяцы' }))
+  expect(weekHeader).toHaveTextContent('29–4 дек 25')
+  await userEvent.click(screen.getByRole('radio', { name: 'Дни' }))
+  expect(await screen.findByRole('button', { name: '2026-01-01' })).toHaveTextContent('1 янв 2026')
+  await userEvent.click(screen.getByRole('radio', { name: 'Месяцы' }))
   await waitFor(() =>
     expect(calls.some((path) => path.includes('granularity=month'))).toBe(true)
   )
-  expect(await screen.findByRole('button', { name: '2026-10-01' })).toHaveTextContent('окт 2026')
+  expect(await screen.findByRole('button', { name: '2026-01-01' })).toHaveTextContent('янв 2026')
 })
 
 test('a late private response cannot replace the next account statistics', async () => {
@@ -140,15 +142,63 @@ test('habit rows show day states, aggregate percentages and archived filters wit
     return { status: 200, body }
   })
   renderWithTestProviders(<StatisticsPage />)
-  const row = await screen.findByRole('row', { name: /Книги/ })
-  expect(within(row).getByLabelText('Не выполнено')).toBeVisible()
+  await userEvent.click(screen.getByRole('radio', { name: 'Дни' }))
+  expect(await screen.findByLabelText('Не выполнено')).toBeVisible()
   expect(screen.queryByRole('row', { name: /Архивная/ })).not.toBeInTheDocument()
   const dateHeader = screen.getAllByRole('button', { name: /^\d{4}-\d{2}-\d{2}$/ }).at(-1)!.getAttribute('aria-label')!
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Показывать архивные' }))
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Архивные' }))
   expect(await screen.findByRole('row', { name: /Архивная/ })).toHaveTextContent('н/а')
   expect(calls.at(-1)?.get('includeArchived')).toBe('true')
   expect(screen.getByRole('button', { name: dateHeader })).toBeVisible()
-  await userEvent.click(screen.getByRole('button', { name: 'Месяцы' }))
+  await userEvent.click(screen.getByRole('radio', { name: 'Месяцы' }))
   await waitFor(() => expect(screen.getByRole('row', { name: /Книги/ })).toHaveTextContent('80%'))
   expect(screen.getByRole('row', { name: /Архивная/ })).toHaveTextContent('—')
+})
+
+test('only changed, comparable values show a trend against the preceding period', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-10-28T12:00:00Z'))
+  login()
+  mockApi(({ method, path }) => {
+    const url = new URL(path, 'https://example.test')
+    if (method !== 'GET' || url.pathname !== '/test-api/statistics')
+      throw new Error(`Unexpected ${method} ${path}`)
+
+    const body = response(url.searchParams)
+    const current = body.columns[0]
+    body.historyFrom = '2026-10-05'
+    body.habits = [{ key: 'read', label: 'Книги', createdAt: null, startDate: null, archived: false }]
+    const habit = (trueCount: number, falseCount: number): ApiSchemas['HabitStatisticsValue'] => ({
+      habitId: 'read', trueCount, falseCount, eligibleDayCount: null, completeness: null,
+      successRate: trueCount / (trueCount + falseCount),
+    })
+    body.columns = [
+      {
+        ...current, from: '2026-10-05', toExclusive: '2026-10-12', habits: [habit(1, 1)],
+        bedtime: sample(1380), wakeTime: sample(480), nap: sample(30), duration: sample(420),
+      },
+      {
+        ...current, from: '2026-10-12', toExclusive: '2026-10-19', habits: [habit(4, 1)],
+        bedtime: sample(60), wakeTime: sample(450), nap: sample(45), duration: sample(510),
+      },
+      {
+        ...current, from: '2026-10-19', toExclusive: '2026-10-26', habits: [habit(4, 1)],
+        wakeTime: sample(null),
+      },
+      { ...current, habits: [habit(1, 0)] },
+    ]
+    return { status: 200, body }
+  })
+  renderWithTestProviders(<StatisticsPage />)
+
+  const onValue = async (label: string) => within((await screen.findByText(label)).closest('[role="cell"]')!)
+  expect((await onValue('01:00')).getByRole('img', { name: 'Увеличение, ухудшение' })).toBeVisible()
+  expect((await onValue('07:30')).getByRole('img', { name: 'Уменьшение, улучшение' })).toBeVisible()
+  expect((await onValue('8:30')).getByRole('img', { name: 'Увеличение, улучшение' })).toBeVisible()
+  expect((await onValue('0:45')).queryByRole('img')).toBeNull()
+  expect((await onValue('07:00')).queryByRole('img')).toBeNull()
+
+  const habitRow = within(screen.getByRole('row', { name: /Книги/ }))
+  expect(habitRow.getAllByRole('img', { name: 'Увеличение, улучшение' })).toHaveLength(2)
+  expect(habitRow.getAllByRole('img')).toHaveLength(2)
 })

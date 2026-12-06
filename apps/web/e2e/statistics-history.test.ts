@@ -29,19 +29,26 @@ test('просматривает длинную историю с огранич
   await page.goto('/statistics')
   const history = page.getByRole('region', { name: 'История сна и привычек' })
   const table = page.getByRole('table', { name: 'Статистика сна и привычек' })
+  const todayButton = page.getByRole('button', { name: 'Сегодня' })
+  await expect(page.getByRole('button', { name: 'Недели', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Дни', exact: true }).click()
   await expect(page.getByRole('row', { name: /Подъём/ })).toContainText('07:00')
+  await expect(todayButton).toBeDisabled()
   const initialRequests = () =>
     requested.filter((url) => new URL(url).searchParams.get('toExclusive')! > today)
       .length
   const before = initialRequests()
   const first = await history.evaluate((element) => (element as HTMLElement).scrollLeft)
+  const headers = table.getByRole('columnheader')
+  const columnWidth = await headers.last().evaluate(cell => cell.getBoundingClientRect().width)
+  const labelWidth = await headers.first().evaluate(cell => cell.getBoundingClientRect().width)
   for (let block = 0; block < 5; block++) {
     const lastColumn = Number(
       await table.getByRole('columnheader').last().getAttribute('aria-colindex')
     )
-    await history.evaluate((element) => {
-      ;(element as HTMLElement).scrollLeft -= 48 * 48
-    })
+    await history.evaluate((element, distance) => {
+      element.scrollLeft -= distance
+    }, 48 * columnWidth)
     await expect
       .poll(async () =>
         Number(await table.getByRole('columnheader').last().getAttribute('aria-colindex'))
@@ -52,23 +59,35 @@ test('просматривает длинную историю с огранич
   }
   expect(
     await history.evaluate((element) => (element as HTMLElement).scrollLeft)
-  ).toBeLessThan(first - 48 * 100)
-  const metrics = await history.evaluate((element) => ({
-    width: (element as HTMLElement).clientWidth,
-    rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
-  }))
+  ).toBeLessThan(first - columnWidth * 100)
+  const viewportWidth = await history.evaluate(element => element.clientWidth)
   expect(await table.getByRole('columnheader').count()).toBeLessThanOrEqual(
-    Math.ceil((metrics.width - metrics.rem * 5.5) / (metrics.rem * 3)) + 8
+    Math.ceil((viewportWidth - labelWidth) / columnWidth) + 8
   )
-  await page.getByRole('button', { name: 'К сегодня' }).click()
+  await expect(todayButton).toBeEnabled()
+  await todayButton.click()
   await expect.poll(initialRequests).toBeGreaterThan(before)
   await expect(page.getByRole('row', { name: /Подъём/ })).toContainText('07:00')
-  await page.getByRole('button', { name: 'Годы', exact: true }).click()
+  await expect(todayButton).toBeDisabled()
+  await history.evaluate((element, distance) => {
+    element.scrollLeft -= distance
+  }, 48 * columnWidth)
+  await expect(todayButton).toBeEnabled()
+  await page.getByRole('radio', { name: 'Недели', exact: true }).click()
+  await expect(todayButton).toBeDisabled()
+  await expect(page.getByRole('row', { name: /Подъём/ })).toContainText('07:00')
+  await history.focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect(todayButton).toBeEnabled()
+  await page.getByRole('radio', { name: 'Дни', exact: true }).click()
+  await expect(todayButton).toBeDisabled()
+  await expect(page.getByRole('button', { name: today, exact: true })).toBeVisible()
+  await page.getByRole('radio', { name: 'Годы', exact: true }).click()
   await expect(table).toHaveAttribute('aria-colcount', '22')
   await expect(history.getByRole('status')).toHaveCount(0)
   await expect(page.getByRole('row', { name: /Подъём/ })).toContainText('07:00')
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.getByRole('button', { name: 'Дни', exact: true }).click()
+  await page.getByRole('radio', { name: 'Дни', exact: true }).click()
   await expect(page.getByRole('row', { name: /Подъём/ })).toContainText('07:00')
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
@@ -79,6 +98,11 @@ test('просматривает длинную историю с огранич
   await expect
     .poll(() => history.evaluate((element) => (element as HTMLElement).scrollLeft))
     .toBeLessThan(right)
+  await expect(todayButton).toBeEnabled()
+  await history.evaluate((element, distance) => {
+    element.scrollLeft += distance
+  }, columnWidth / 2)
+  await expect(todayButton).toBeDisabled()
   const bounds = await history.boundingBox()
   await page.mouse.move(bounds!.x + 200, bounds!.y + 80)
   await page.mouse.down()

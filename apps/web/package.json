@@ -20,6 +20,8 @@
     "@radix-ui/react-popover": "^1.1.11",
     "@radix-ui/react-scroll-area": "^1.2.6",
     "@radix-ui/react-slot": "^1.2.4",
+    "@radix-ui/react-toggle": "^1.2.2",
+    "@radix-ui/react-toggle-group": "^1.2.2",
     "@sadhana/api-contract": "workspace:*",
     "@tailwindcss/vite": "^4.1.5",
     "@tanstack/react-query": "^5.90.11",

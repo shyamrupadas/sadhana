@@ -46,6 +46,7 @@ test('сохраняет отметки, статистику и одну ист
   await expect(dayCell.getByRole('button', { name: 'Выполнено', exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'Статистика', exact: true }).click()
   const statisticsRow = page.getByRole('row', { name: /Чтение/ })
+  await page.getByRole('button', { name: 'Дни', exact: true }).click()
   await expect(statisticsRow.getByLabel('Выполнено', { exact: true })).toBeVisible()
   for (const scale of ['Недели', 'Месяцы', 'Годы']) {
     await page.getByRole('button', { name: scale, exact: true }).click()
@@ -71,7 +72,8 @@ test('сохраняет отметки, статистику и одну ист
   await expect(page.getByRole('row', { name: /Книги/ })).toHaveCount(0)
   await page.getByRole('link', { name: 'Статистика', exact: true }).click()
   await expect(page.getByRole('row', { name: /Книги/ })).toHaveCount(0)
-  await page.getByRole('checkbox', { name: 'Показывать архивные' }).check()
+  await page.getByRole('button', { name: 'Дни', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Архивные' }).check()
   await expect(page.getByRole('row', { name: /Книги/ }).getByLabel('Выполнено', { exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'Главная', exact: true }).click()
   await page.getByRole('button', { name: 'Архив', exact: true }).click()

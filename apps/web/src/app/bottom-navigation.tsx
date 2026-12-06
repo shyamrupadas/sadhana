@@ -24,7 +24,7 @@ const items = [
 export const BottomNavigation = () => (
   <nav
     aria-label="Основная навигация"
-    className="fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-3xl bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_0_#0f172a14]"
+    className="fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-3xl bg-background pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_0] shadow-foreground/10"
   >
     <div className="flex h-16 w-full justify-between">
       {items.map(({ to, label, icon }) => (
@@ -34,8 +34,8 @@ export const BottomNavigation = () => (
           end
           className={({ isActive }) =>
             cn(
-              'flex w-1/4 min-w-0 flex-col items-center justify-center gap-0.5 text-xs font-medium text-slate-500 hover:text-slate-700',
-              isActive && 'font-semibold text-blue-600 hover:text-blue-600'
+              'flex w-1/4 min-w-0 flex-col items-center justify-center gap-0.5 text-xs font-medium text-muted-foreground hover:text-foreground',
+              isActive && 'font-semibold text-primary hover:text-primary'
             )
           }
         >
