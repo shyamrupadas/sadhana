@@ -18,15 +18,19 @@ beforeEach(() => {
   // Match Node's Request implementation; jsdom's AbortSignal is a different class.
   vi.stubGlobal(
     'AbortController',
-    vi.fn(() => transferableAbortController())
+    vi.fn(function () {
+      return transferableAbortController()
+    })
   )
   vi.stubGlobal(
     'ResizeObserver',
-    vi.fn(() => ({
-      observe: vi.fn(),
-      unobserve: vi.fn(),
-      disconnect: vi.fn(),
-    }))
+    vi.fn(function () {
+      return {
+        observe: vi.fn(),
+        unobserve: vi.fn(),
+        disconnect: vi.fn(),
+      }
+    })
   )
 })
 

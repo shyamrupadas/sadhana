@@ -55,7 +55,9 @@ beforeEach(() => {
   unexpectedRequests.length = 0
   vi.stubGlobal(
     'ResizeObserver',
-    vi.fn(() => ({ observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() }))
+    vi.fn(function () {
+      return { observe: vi.fn(), unobserve: vi.fn(), disconnect: vi.fn() }
+    })
   )
 })
 
@@ -119,7 +121,9 @@ test('после ошибки интерфейса проверяет обнов
 test('ошибка удалённого чанка при первом открытии восстанавливается и в StrictMode', async () => {
   vi.stubGlobal(
     'AbortController',
-    vi.fn(() => transferableAbortController())
+    vi.fn(function () {
+      return transferableAbortController()
+    })
   )
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -163,7 +167,9 @@ test.each([10_000, 16_000])(
   async (delay) => {
     vi.stubGlobal(
       'AbortController',
-      vi.fn(() => transferableAbortController())
+      vi.fn(function () {
+        return transferableAbortController()
+      })
     )
     vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.stubGlobal(
@@ -579,7 +585,9 @@ test('неожиданный отказ обновления токена до �
   vi.useRealTimers()
   vi.stubGlobal(
     'AbortController',
-    vi.fn(() => transferableAbortController())
+    vi.fn(function () {
+      return transferableAbortController()
+    })
   )
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})

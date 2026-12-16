@@ -29,9 +29,9 @@ test('просматривает длинную историю с огранич
   await page.goto('/statistics')
   const history = page.getByRole('region', { name: 'История сна и привычек' })
   const table = page.getByRole('table', { name: 'Статистика сна и привычек' })
-  const todayButton = page.getByRole('button', { name: 'Сегодня' })
-  await expect(page.getByRole('button', { name: 'Недели', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await page.getByRole('button', { name: 'Дни', exact: true }).click()
+  const todayButton = page.getByRole('button', { name: 'Сегодня', includeHidden: true })
+  await expect(page.getByRole('radio', { name: 'Недели', exact: true })).toHaveAttribute('aria-checked', 'true')
+  await page.getByRole('radio', { name: 'Дни', exact: true }).click()
   await expect(page.getByRole('row', { name: /Подъём/ })).toContainText('07:00')
   await expect(todayButton).toBeDisabled()
   const initialRequests = () =>
