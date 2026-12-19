@@ -39,7 +39,7 @@ Remove останавливает текущий deployment. Автодепло�
 
 ## Источники
 
-- [Порядок Railway в репозитории](../../docs/operations/railway-readiness.md): ветка `master`, Wait for CI, API watch paths, Pre-Deploy и healthcheck.
+- [Порядок Railway в репозитории](https://github.com/shyamrupadas/infra/blob/main/docs/runbooks/railway-readiness.md): ветка `master`, Wait for CI, API watch paths, Pre-Deploy и healthcheck.
 - [Railway: GitHub Autodeploys](https://docs.railway.com/deployments/github-autodeploys): trigger нового commit, отдельная настройка автодеплоя и Wait for CI.
 - [Railway: Deployment Reference](https://docs.railway.com/deployments/reference): Remove останавливает deployment; успешный healthcheck определяет его готовность.
 - [Railway: Pre-Deploy Command](https://docs.railway.com/deployments/pre-deploy-command): выполнение между сборкой и запуском приложения; ошибка останавливает выпуск.
