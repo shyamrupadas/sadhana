@@ -7,7 +7,7 @@ import { SleepRecordsService } from './services/sleep-records.service'
 import { StatisticsService } from './services/statistics.service'
 
 const buildRefreshCookieOptions = (isHttps: boolean) => {
-  // NOTE: Behind a proxy (Railway), HTTPS is usually indicated via x-forwarded-proto.
+  // NOTE: Behind a proxy (Nginx/Cloudflare), HTTPS is usually indicated via x-forwarded-proto.
   const sameSite: 'none' | 'lax' = isHttps ? 'none' : 'lax'
   const secure = isHttps
 

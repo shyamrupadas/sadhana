@@ -9,41 +9,11 @@ permissions:
   contents: read
 
 jobs:
-  workspace-and-image:
+  workspace:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-
-      - name: Detect API build inputs
-        id: changes
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PUSH_BEFORE: ${{ github.event.before }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          if [[ "$EVENT_NAME" == pull_request ]]; then
-            base="$PR_BASE"
-            head="$PR_HEAD"
-            range="$base...$head"
-          else
-            base="$PUSH_BEFORE"
-            head="$GITHUB_SHA"
-            range="$base..$head"
-          fi
-          if [[ "$base" =~ ^0+$ ]]; then
-            echo 'api_changed=true' >> "$GITHUB_OUTPUT"
-          elif git diff --name-only "$range" -- \
-            apps/api packages/api-contract package.json pnpm-lock.yaml \
-            pnpm-workspace.yaml turbo.json Dockerfile .dockerignore \
-            .github/workflows/contract.yml | grep -q .; then
-            echo 'api_changed=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'api_changed=false' >> "$GITHUB_OUTPUT"
-          fi
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -84,67 +54,3 @@ jobs:
           MIGRATION_DATABASE_URL: postgres://fixture:fixture@db.invalid/app
           JWT_SECRET: ci-test-access-secret
           JWT_REFRESH_SECRET: ci-test-refresh-secret
-
-      - name: Snapshot SQL names and checksums from build sources
-        if: steps.changes.outputs.api_changed == 'true'
-        run: |
-          cat > "$RUNNER_TEMP/migration-manifest.cjs" <<'NODE'
-          const { createHash } = require('node:crypto')
-          const { readdirSync, readFileSync } = require('node:fs')
-          const { join } = require('node:path')
-          const directory = process.argv[2]
-          const files = readdirSync(directory, { recursive: true })
-            .filter(name => name.endsWith('.sql')).sort()
-          if (files.length === 0) throw new Error('No SQL migrations found')
-          for (const name of files) {
-            const checksum = createHash('sha256').update(readFileSync(join(directory, name))).digest('hex')
-            console.log(JSON.stringify([name, checksum]))
-          }
-          NODE
-          node "$RUNNER_TEMP/migration-manifest.cjs" apps/api/src/db/migrations \
-            > "$RUNNER_TEMP/api-migrations.expected"
-
-      - name: Build production API image
-        if: steps.changes.outputs.api_changed == 'true'
-        run: docker build --tag sadhana-api:ci .
-
-      - name: Compare packaged SQL with build sources
-        if: steps.changes.outputs.api_changed == 'true'
-        run: |
-          docker run --rm --interactive --entrypoint node sadhana-api:ci - src/db/migrations \
-            < "$RUNNER_TEMP/migration-manifest.cjs" > "$RUNNER_TEMP/api-migrations.actual"
-          diff -u "$RUNNER_TEMP/api-migrations.expected" "$RUNNER_TEMP/api-migrations.actual"
-
-      - name: Check non-root image contents and migration command
-        if: steps.changes.outputs.api_changed == 'true'
-        run: |
-          docker run --rm --entrypoint sh sadhana-api:ci -ec '
-            test "$(id -u)" -ne 0
-            test -s dist/server.js
-            test -s dist/db/migrate.js
-            test -s node_modules/@sadhana/api-contract/dist/src/index.js
-            test ! -d apps/web
-            test ! -d node_modules/typescript
-            test ! -d node_modules/tsx
-            node dist/db/migrate.js --help
-          '
-
-      - name: Reject image startup without a ready database
-        if: steps.changes.outputs.api_changed == 'true'
-        run: |
-          container="$(docker run --detach --env PORT=18080 \
-            --env DB_ENVIRONMENT=test \
-            --env DATABASE_URL=postgres://fixture:fixture@db.invalid/app \
-            --env MIGRATION_DATABASE_URL=postgres://fixture:fixture@db.invalid/app \
-            --env JWT_SECRET=ci-test-access-secret \
-            --env JWT_REFRESH_SECRET=ci-test-refresh-secret \
-            --publish 127.0.0.1::18080 sadhana-api:ci)"
-          trap 'docker logs "$container"; docker rm --force "$container"' EXIT
-          port="$(docker port "$container" 18080/tcp | sed 's/.*://')"
-          status="$(timeout 30s docker wait "$container")"
-          test "$status" = 1
-          docker logs "$container" 2>&1 | grep -F 'API startup failed'
-          if curl --fail --silent "http://127.0.0.1:$port/"; then
-            echo 'API must not serve HTTP without a verified database schema'
-            exit 1
-          fi

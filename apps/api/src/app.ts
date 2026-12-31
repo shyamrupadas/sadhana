@@ -12,7 +12,7 @@ export interface AppOptions extends FastifyServerOptions, Partial<AutoloadPlugin
 }
 // Pass --options via CLI arguments in command to enable these options.
 const options: AppOptions = {
-  trustProxy: true, // Railway/NGINX/Cloudflare: нужен для корректного protocol/ip и x-forwarded-*
+  trustProxy: true, // Nginx/Cloudflare: нужен для корректного protocol/ip и x-forwarded-*
 }
 
 const app: FastifyPluginAsync<AppOptions> = async (fastify, opts): Promise<void> => {

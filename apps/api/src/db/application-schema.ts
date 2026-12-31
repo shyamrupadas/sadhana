@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import type { Pool } from 'pg'
 import { getPendingMigrations, loadMigrations, MigrationError } from './migrate'
 
-// Check the runtime connection before listen(), independently of Pre-Deploy.
+// Check the runtime connection before listen(), independently of the deploy migration step.
 export async function verifyApplicationSchema(pool: Pool): Promise<void> {
   const migrations = loadMigrations(join(__dirname, '../../src/db/migrations'))
   const client = await pool.connect()
