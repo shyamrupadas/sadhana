@@ -1,0 +1,192 @@
+name: Deploy API
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - 'apps/api/**'
+      - 'packages/api-contract/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'turbo.json'
+      - '.github/workflows/api-deploy.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sadhana-api-release
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Verify and deploy API to VDS
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate and verify API contract
+        run: |
+          pnpm --filter @sadhana/api-contract generate
+          git diff --exit-code -- packages/api-contract/generated/
+          test -z "$(git ls-files --others --exclude-standard -- packages/api-contract/generated/)"
+
+      - name: Build API workspace dependencies
+        run: pnpm --filter @sadhana/api^... build
+
+      - name: Typecheck API and workspace dependencies
+        run: pnpm --filter @sadhana/api... typecheck
+
+      - name: Test API and workspace dependencies
+        run: pnpm --filter @sadhana/api... test
+        env:
+          DB_ENVIRONMENT: test
+          DATABASE_URL: postgres://fixture:fixture@db.invalid/app
+          MIGRATION_DATABASE_URL: postgres://fixture:fixture@db.invalid/app
+          JWT_SECRET: ci-api-deploy-access-secret
+          JWT_REFRESH_SECRET: ci-api-deploy-refresh-secret
+
+      - name: Build API and workspace dependencies
+        run: pnpm --filter @sadhana/api... build
+
+      - name: Package production release artifact
+        run: |
+          set -euo pipefail
+          RELEASE_DIR="$RUNNER_TEMP/api-release"
+          rm -rf "$RELEASE_DIR"
+          mkdir -p "$RELEASE_DIR"
+          pnpm --filter @sadhana/api deploy --prod --legacy "$RELEASE_DIR/artifact"
+          rm -f "$RELEASE_DIR/artifact/pnpm-lock.yaml" "$RELEASE_DIR/artifact/pnpm-workspace.yaml"
+          test -f "$RELEASE_DIR/artifact/dist/server.js"
+          test -f "$RELEASE_DIR/artifact/dist/db/migrate.js"
+          test -f "$RELEASE_DIR/artifact/config/database-targets.json"
+          test -f "$RELEASE_DIR/artifact/node_modules/@sadhana/api-contract/dist/src/index.js"
+          test ! -d "$RELEASE_DIR/artifact/node_modules/typescript"
+          test ! -d "$RELEASE_DIR/artifact/node_modules/tsx"
+          cat > "$RUNNER_TEMP/migration-manifest.cjs" <<'NODE'
+          const { createHash } = require('node:crypto')
+          const { readdirSync, readFileSync } = require('node:fs')
+          const { join } = require('node:path')
+          const directory = process.argv[2]
+          const files = readdirSync(directory, { recursive: true })
+            .filter(name => name.endsWith('.sql')).sort()
+          if (files.length === 0) throw new Error('No SQL migrations found')
+          for (const name of files) {
+            const checksum = createHash('sha256').update(readFileSync(join(directory, name))).digest('hex')
+            console.log(JSON.stringify([name, checksum]))
+          }
+          NODE
+          node "$RUNNER_TEMP/migration-manifest.cjs" apps/api/src/db/migrations \
+            > "$RUNNER_TEMP/api-migrations.expected"
+          node "$RUNNER_TEMP/migration-manifest.cjs" "$RELEASE_DIR/artifact/src/db/migrations" \
+            > "$RUNNER_TEMP/api-migrations.actual"
+          diff -u "$RUNNER_TEMP/api-migrations.expected" "$RUNNER_TEMP/api-migrations.actual"
+          tar -czf "$RELEASE_DIR/release.tar.gz" -C "$RELEASE_DIR/artifact" .
+          (
+            cd "$RELEASE_DIR"
+            sha256sum release.tar.gz > release.tar.gz.sha256
+          )
+          printf '%s\n' "$GITHUB_SHA" > "$RELEASE_DIR/release.id"
+          grep -Eq '^[0-9a-f]{40}$' "$RELEASE_DIR/release.id"
+          echo "RELEASE_DIR=$RELEASE_DIR" >> "$GITHUB_ENV"
+
+      - name: Smoke-test packaged release artifact
+        run: |
+          set -euo pipefail
+          SMOKE_DIR="$RUNNER_TEMP/api-smoke"
+          rm -rf "$SMOKE_DIR"
+          mkdir -p "$SMOKE_DIR"
+          tar -xzf "$RELEASE_DIR/release.tar.gz" -C "$SMOKE_DIR"
+          cd "$SMOKE_DIR"
+          # The packaged server must refuse to start against a fixture
+          # environment without a ready database: exit code 1 and the fixed
+          # diagnostic line, never an open HTTP port.
+          set +e
+          timeout 60 env \
+            PORT=18080 \
+            DB_ENVIRONMENT=test \
+            DATABASE_URL=postgres://fixture:fixture@db.invalid/app \
+            MIGRATION_DATABASE_URL=postgres://fixture:fixture@db.invalid/app \
+            JWT_SECRET=smoke-access-secret \
+            JWT_REFRESH_SECRET=smoke-refresh-secret \
+            node dist/server.js > "$RUNNER_TEMP/api-smoke-server.log" 2>&1
+          server_status=$?
+          set -e
+          test "$server_status" -eq 1
+          grep -F 'API startup failed; verify environment, database target and required secrets' \
+            "$RUNNER_TEMP/api-smoke-server.log"
+          if curl --fail --silent --max-time 2 http://127.0.0.1:18080/ > /dev/null; then
+            echo 'API must not serve HTTP without a verified database schema' >&2
+            exit 1
+          fi
+          node dist/db/migrate.js --help \
+            | grep -F 'Usage: node dist/db/migrate.js'
+
+      - name: Verify deployment target
+        if: github.ref == 'refs/heads/master'
+        env:
+          SERVER_IP: ${{ vars.SERVER_IP }}
+          SERVER_USER: ${{ vars.SERVER_USER }}
+        run: |
+          test -n "$SERVER_IP"
+          test "$SERVER_USER" = "deploy"
+
+      - name: Prepare trusted SSH configuration
+        if: github.ref == 'refs/heads/master'
+        env:
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          test -n "$SSH_PRIVATE_KEY"
+          test -n "$SSH_KNOWN_HOSTS"
+          install -d -m 700 "$RUNNER_TEMP/sadhana-ssh"
+          install -m 600 /dev/null "$RUNNER_TEMP/sadhana-ssh/id_rsa"
+          install -m 600 /dev/null "$RUNNER_TEMP/sadhana-ssh/known_hosts"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$RUNNER_TEMP/sadhana-ssh/id_rsa"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/sadhana-ssh/known_hosts"
+          test -s "$RUNNER_TEMP/sadhana-ssh/id_rsa"
+          test -s "$RUNNER_TEMP/sadhana-ssh/known_hosts"
+
+      - name: Upload release to VDS
+        if: github.ref == 'refs/heads/master'
+        env:
+          SERVER_IP: ${{ vars.SERVER_IP }}
+          SERVER_USER: ${{ vars.SERVER_USER }}
+        run: |
+          rsync \
+            --archive \
+            --compress \
+            --rsh "ssh -i $RUNNER_TEMP/sadhana-ssh/id_rsa -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/sadhana-ssh/known_hosts" \
+            "$RELEASE_DIR/release.tar.gz" \
+            "$RELEASE_DIR/release.tar.gz.sha256" \
+            "$RELEASE_DIR/release.id" \
+            "$SERVER_USER@$SERVER_IP:/opt/sadhana-api/incoming/"
+
+      - name: Deploy release on VDS
+        if: github.ref == 'refs/heads/master'
+        env:
+          SERVER_IP: ${{ vars.SERVER_IP }}
+          SERVER_USER: ${{ vars.SERVER_USER }}
+        run: |
+          ssh \
+            -i "$RUNNER_TEMP/sadhana-ssh/id_rsa" \
+            -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$RUNNER_TEMP/sadhana-ssh/known_hosts" \
+            "$SERVER_USER@$SERVER_IP" \
+            'sudo -n /opt/sadhana-api/bin/deploy-release.sh'
