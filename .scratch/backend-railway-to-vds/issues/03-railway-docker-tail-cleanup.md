@@ -9,6 +9,7 @@ CI, упоминания Railway убираются из документаци�
 **Blocked by:** 02 — DNS cutover api.sadhana-tracker.com на VDS
 
 **Status:** awaiting-human-review
+Accepted: 2026-12-31
 
 - [x] Dockerfile и .dockerignore API удалены из репозитория sadhana.
 - [x] Docker-сборка и проверки образа убраны из contract-CI; не-Docker

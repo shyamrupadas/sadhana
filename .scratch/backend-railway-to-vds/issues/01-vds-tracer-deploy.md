@@ -11,6 +11,7 @@ production-БД; Railway продолжает обслуживать домен 
 **Blocked by:** None (can start immediately)
 
 **Status:** awaiting-human-review
+Accepted: 2026-12-31
 
 - [x] ADR в репозитории sadhana фиксирует переход API на VDS без контейнеров:
       rationale, последствия (хвосты Railway/Docker, EnvironmentFile, лимиты

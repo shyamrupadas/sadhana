@@ -1,6 +1,7 @@
 # Перенос Sadhana API с Railway на VDS
 
-Status: ready-for-agent
+Status: awaiting-human-review
+Accepted: 2026-12-31
 
 ## Problem Statement
 

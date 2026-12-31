@@ -9,12 +9,20 @@ Railway замораживается (autodeploy off) как запасной о
 
 **Blocked by:** 01 — Платформа VDS и трассер-деплой бэкенда
 
-**Status:** ready-for-agent
+**Status:** awaiting-human-review
+Accepted: 2026-12-31
 
-- [ ] Cutover runbook в эксплуатационном репозитории: предварительное снижение
+Агентская часть выполнена и отревьюена (Standards + Spec): runbook cutover
+готов в репозитории `infra`. Непроверенные чекбоксы ниже — чек-лист
+владельца на день переключения, оставлен для сверки по факту.
+
+- [x] Cutover runbook в эксплуатационном репозитории: предварительное снижение
       TTL, порядок переключения (A-запись, DNS only), выпуск сертификата
       Certbot, vhost 443 с `X-Forwarded-Proto`, внешние smoke-проверки, откат
-      возвратом CNAME.
+      возвратом CNAME. —
+      `docs/runbooks/sadhana-api-dns-cutover.md` в репозитории `infra`; план
+      переноса (backend-hosting-migration) дополнен порядком cutover и ссылкой
+      на runbook.
 - [ ] TTL DNS-записи заранее снижен (300) до дня переключения.
 - [ ] DNS: `api.sadhana-tracker.com` — A-запись IPv4 VDS, режим DNS only.
 - [ ] HTTPS: сертификат выпущен, 443 работает, 80 редиректит на 443.
